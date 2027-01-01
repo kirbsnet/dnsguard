@@ -3,8 +3,6 @@
 Keeps a Nintendo Switch 2 running [kaiHEN](https://github.com/ouncebrew/kaihen) on
 [90DNS](https://gitlab.com/a/90dns), using an app and a background plugin.
 
-![DNS Guard](docs/screenshot.png)
-
 *Screenshot rendered on a PC from the app's drawing code.*
 
 > **Use at your own risk.** This is early software, tried on one console. It changes
