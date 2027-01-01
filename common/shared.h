@@ -32,6 +32,8 @@ typedef struct {
     uint32_t last_error;
     uint32_t profiles;
     uint32_t profiles_ok;
+    uint32_t dumps;        /* dumps saved since the plugin started */
+    uint32_t dump_error;
 } GuardStatus;
 
 /* Strict dotted IPv4. Rejects 0.0.0.0, loopback and multicast. */
