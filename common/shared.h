@@ -36,6 +36,17 @@ typedef struct {
     uint32_t dump_error;
 } GuardStatus;
 
+/* Blanks the passwords in a raw set:sys network dump. Offsets are those of
+ * Switch 2 entries, which are 0x1D0 bytes (libnx's Switch 1 struct is 0x1B0).
+ * Every slot is blanked, whether or not it looks used. */
+#define NETWORK_ENTRY_SIZE 0x1D0
+static inline void redact_passwords(uint8_t *data, size_t size) {
+    for (size_t at = 0; at + NETWORK_ENTRY_SIZE <= size; at += NETWORK_ENTRY_SIZE) {
+        memset(data + at + 0x88, 0, 0x44);    /* Wi-Fi password and its length */
+        memset(data + at + 0x18C, 0, 0x40);   /* proxy user and password */
+    }
+}
+
 /* Strict dotted IPv4. Rejects 0.0.0.0, loopback and multicast. */
 static inline bool parse_ipv4(const char *s, uint8_t out[4]) {
     for (int i = 0; i < 4; i++) {
