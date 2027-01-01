@@ -1,57 +1,60 @@
-# DNS Guard (Switch 2, kaiHEN)
+# DNS Guard
 
-An app plus a background plugin that keeps every saved network on 90DNS and turns
-Wi-Fi off when that cannot be confirmed.
+Keeps a Nintendo Switch 2 running [kaiHEN](https://github.com/ouncebrew/kaihen) on
+[90DNS](https://gitlab.com/a/90dns), using an app and a background plugin.
 
-**Status: untested on a console.** The code passes a type check against the
-libounce and kaiHEN headers, and the config code passes its tests on a PC.
+![DNS Guard](docs/screenshot.png)
 
-## Build (GitHub, nothing to install)
+*Screenshot rendered on a PC from the app's drawing code.*
 
-1. Create a GitHub repository and upload everything in this folder, including `.github`.
-2. Open **Actions**, wait for **build** to finish, and download the `dns-guard` artifact.
+> **Use at your own risk.** This is early software, tried on one console. It changes
+> the console's saved network settings. DNS blocking lowers ban risk but does not
+> remove it.
 
-Or on a PC with Docker:
+## Features
 
-    git clone https://github.com/ouncebrew/ounce-devkit
-    docker build -t ounce-devkit ounce-devkit
-    docker run --rm -v "$PWD:/build" -w /build ounce-devkit make
+- Sets USA, NOT USA or custom DNS on every saved network
+- Turns Wi-Fi off when it cannot confirm the settings
+- Optionally turns IPv6 off on every saved network
+- Built-in test
 
-The result is `app/dns-guard.nro`. The plugin is packed inside it.
+## Requirements
 
-## Before first use
+A Switch 2 running kaiHEN 1.0.0 or newer.
 
-In System Settings, on every network: **turn IPv6 off**, and set 90DNS by hand once.
-The plugin only controls IPv4 DNS. Keep the console in flight mode until this is done.
+## Install
 
-## Install and use
+1. Download `dns-guard.nro` from Releases and copy it to `/switch/` on the SD card.
+2. Turn mobile or internet data off, or stay in flight mode.
+3. Start kaiHEN and open DNS Guard.
+4. Pick a region (**USA** for the Americas, **NOT USA** elsewhere).
+5. Turn on **Protection** and **Disable IPv6**.
+6. If the app shows **Restart console**, restart. Wi-Fi stays off until then.
+7. Load kaiHEN again, then press **Run test** online. If you need Wi-Fi to load
+   kaiHEN, turn flight mode off in System Settings first.
 
-1. Copy `dns-guard.nro` to `/switch/` on the SD card.
-2. Start kaiHEN, open the app from the homebrew menu.
-3. Pick a region, turn **Protection** on. This installs and starts the plugin.
-4. Press **Run test**.
-
-## First run checks
-
-- "Plugin error" or a non-zero last error: the plugin was refused a system service.
-  Note the code; `/kaihen/plugin-status.txt` also helps.
-- Change the DNS by hand in System Settings. Within a few seconds it should be
-  put back.
+After updating the app, turn Protection off and on to update the plugin.
 
 ## Limits
 
-- Nothing runs between a reboot and loading kaiHEN. The saved DNS settings stay,
-  but new networks are unprotected then.
-- A new network can be online for about a second before it is caught.
-- A wired connection cannot be turned off. The app shows "UNSAFE".
-- IPv6 is not enforced. The test reports a leak only if a lookup reveals it.
-- Turning protection off leaves the DNS settings in place. Change them in
-  System Settings if you want automatic DNS back.
-- If Wi-Fi stays off and the app cannot restore it, turn flight mode off in
-  System Settings and delete `/config/dns-guard/wifi_off`.
-- DNS blocking lowers ban risk but does not remove it. kaiHEN has full system
-  access, and a faulty homebrew can brick a console.
+- The plugin does not run between a restart and loading kaiHEN.
+- A new network can be online briefly before it is caught.
+- Wired connections cannot be turned off.
+- IPv6 changes apply only after a restart, so the plugin keeps Wi-Fi off from
+  the change until then. This includes networks you add later.
+- The IPv6 setting was worked out from dumps on one console and may differ on
+  other firmware.
+- Turning the switches off does not restore your old settings. Use System Settings.
+- If Wi-Fi stays off, turn flight mode off in System Settings and delete
+  `/config/dns-guard/wifi_off`.
+- To remove the plugin, delete `/kaihen/plugins/dnsguard` and restart.
+
+## Build
+
+Push to GitHub and download the artifact from the **build** workflow. To build
+locally with Docker, run the commands from the two build steps in
+`.github/workflows/build.yml`.
 
 ## License
 
-The plugin links kaiHEN's libkaihen (ISC) and libounce (ISC).
+MIT. Built with libkaihen and libounce, both ISC.
