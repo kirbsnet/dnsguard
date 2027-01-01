@@ -25,7 +25,7 @@
 #define C_GOOD     RGB(90, 230, 170)
 #define C_BAD      RGB(255, 120, 130)
 
-enum { ITEM_SWITCH, ITEM_MODE, ITEM_DNS1, ITEM_DNS2, ITEM_TEST, ITEM_DUMP, ITEM_COUNT };
+enum { ITEM_SWITCH, ITEM_MODE, ITEM_DNS1, ITEM_DNS2, ITEM_IPV6, ITEM_TEST, ITEM_COUNT };
 
 typedef struct { int x, y, w, h; } Rect;
 
@@ -135,9 +135,12 @@ static void draw(void) {
     }
 
     box(RECTS[ITEM_TEST], C_ACCENT, g_focus == ITEM_TEST);
-    text(260, 529, 2, C_TEXT, "Run test");
-    box(RECTS[ITEM_DUMP], C_BUTTON, g_focus == ITEM_DUMP);
-    text(100, 607, 1, C_TEXT, "Dump network settings");
+    text(260, 599, 2, C_TEXT, "Run test");
+    box(RECTS[ITEM_IPV6], C_BUTTON, g_focus == ITEM_IPV6);
+    text(100, 529, 2, C_TEXT, "Disable IPv6");
+    fill(440, 527, 130, 36, g_config.disable_ipv6 ? C_ACCENT : C_PANEL);
+    fill(g_config.disable_ipv6 ? 524 : 444, 531, 42, 28, C_TEXT);
+    text(g_config.disable_ipv6 ? 456 : 510, 537, 1, C_TEXT, g_config.disable_ipv6 ? "ON" : "OFF");
 
     fill(660, 130, 560, 480, C_PANEL);
     u32 color = C_BAD;
@@ -182,6 +185,10 @@ static void refresh_status(void) {
     if (R_SUCCEEDED(henOpenPlugin(&hen, &name, &plugin))) {
         GuardStatus status;
         if (R_SUCCEEDED(serviceDispatchOut(&plugin, 0, status))) {
+            if (status.version != GUARD_STATUS_VERSION) {
+                status.ipv6_on = -1;
+                snprintf(g_message, sizeof(g_message), "Turn Protection off and on to update the plugin.");
+            }
             g_status = status;
             g_running = true;
         }
@@ -264,6 +271,17 @@ static void toggle(void) {
     }
 }
 
+static void toggle_ipv6(void) {
+    g_config.disable_ipv6 = !g_config.disable_ipv6;
+    if (!config_save(GUARD_CONFIG, &g_config)) {
+        g_config.disable_ipv6 = !g_config.disable_ipv6;
+        snprintf(g_message, sizeof(g_message), "Could not save to the SD card.");
+        return;
+    }
+    snprintf(g_message, sizeof(g_message), !g_config.disable_ipv6 ? "IPv6 settings will be left as they are." :
+             g_config.enabled ? "IPv6 will be turned off." : "Applies when Protection is on.");
+}
+
 static void type_dns(char *value, size_t size) {
     SwkbdConfig keyboard;
     char typed[16] = {0};
@@ -286,32 +304,6 @@ static void type_dns(char *value, size_t size) {
     snprintf(value, size, "%s", typed);
     g_message[0] = '\0';
     config_save(GUARD_CONFIG, &g_config);
-}
-
-static void request_dump(void) {
-    Service hen = {0}, plugin = {0};
-    HenPluginName name = {0};
-    snprintf(name.name, sizeof(name.name), "%s", PLUGIN_NAME);
-    Result rc = open_hen(&hen);
-    if (R_SUCCEEDED(rc)) {
-        rc = henOpenPlugin(&hen, &name, &plugin);
-        if (R_SUCCEEDED(rc)) {
-            rc = serviceDispatch(&plugin, 1);
-            serviceClose(&plugin);
-        }
-        serviceClose(&hen);
-    }
-    if (R_FAILED(rc)) {
-        snprintf(g_message, sizeof(g_message), "Turn Protection off and on to update the plugin.");
-        return;
-    }
-    svcSleepThread(2500000000ULL);
-    refresh_status();
-    if (g_running && !g_status.dump_error && g_status.dumps)
-        snprintf(g_message, sizeof(g_message), "Saved. See /config/dns-guard on the SD card.");
-    else
-        snprintf(g_message, sizeof(g_message), "Dump failed: 0x%08X",
-                 g_running ? g_status.dump_error : 0);
 }
 
 /* ---- tester ---- */
@@ -355,6 +347,10 @@ static void run_test(void) {
     g_result_count = 0;
     refresh_status();
     result(g_running ? C_GOOD : C_BAD, g_running ? "PASS plugin is running" : "FAIL plugin is not running");
+
+    if (g_running && g_status.ipv6_on == 0) result(C_GOOD, "PASS IPv6 is off on saved networks");
+    else if (g_running && g_status.ipv6_on > 0) result(C_BAD, "FAIL IPv6 is on: %d network(s)", g_status.ipv6_on);
+    else result(C_DIM, "SKIP could not read the IPv6 setting");
 
     u8 a[4], b[4];
     u32 ip = 0, mask, gateway, dns1 = 0, dns2 = 0;
@@ -400,7 +396,7 @@ static void activate(int item) {
     case ITEM_DNS1: type_dns(g_config.custom1, sizeof(g_config.custom1)); break;
     case ITEM_DNS2: type_dns(g_config.custom2, sizeof(g_config.custom2)); break;
     case ITEM_TEST: run_test(); break;
-    case ITEM_DUMP: request_dump(); break;
+    case ITEM_IPV6: toggle_ipv6(); break;
     }
 }
 
