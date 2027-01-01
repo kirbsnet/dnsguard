@@ -24,10 +24,10 @@ typedef struct {
 
 typedef enum {
     STATE_STARTING, STATE_OFF, STATE_PROTECTED, STATE_BLOCKED,
-    STATE_WIRED_UNSAFE, STATE_ERROR
+    STATE_WIRED_UNSAFE, STATE_ERROR, STATE_RESTART
 } GuardState;
 
-#define GUARD_STATUS_VERSION 0x44473032u
+#define GUARD_STATUS_VERSION 0x44473033u
 
 /* Sent over IPC: must stay within 64 bytes. */
 typedef struct {
