@@ -128,6 +128,9 @@ static bool block_wifi(Result *error) {
 
 static void enforce(GuardStatus *s) {
     static u32 retry_wait;   /* seconds before Wi-Fi is tried again */
+    /* Set once IPv6 settings are rewritten: the console keeps using the old
+     * value until it restarts, which also restarts this plugin. */
+    static bool restart_needed;
     static u32 bad_seconds;  /* how long the live DNS has been wrong */
     GuardConfig config;
     config_load(GUARD_CONFIG, &config);
@@ -165,7 +168,10 @@ static void enforce(GuardStatus *s) {
     }
 
     Result ipv6_error = 0;
-    s->ipv6_on = check_ipv6(config.disable_ipv6, &changed, &ipv6_error);
+    bool ipv6_written = false;
+    s->ipv6_on = check_ipv6(config.disable_ipv6, &ipv6_written, &ipv6_error);
+    if (ipv6_written) restart_needed = true;
+    bool wait_restart = config.disable_ipv6 && restart_needed;
     if (config.disable_ipv6) {
         if (s->ipv6_on != 0) profiles_good = false;
         if (ipv6_error) error = ipv6_error;
@@ -182,12 +188,13 @@ static void enforce(GuardStatus *s) {
                  R_SUCCEEDED(nifmGetInternetConnectionStatus(&type, NULL, NULL)) &&
                  type == NifmInternetConnectionType_Ethernet;
 
-    if (!profiles_good || !live_good) {
+    if (!profiles_good || !live_good || wait_restart) {
         bool blocked = block_wifi(&error);
         /* A live mismatch with good profiles clears on reconnect. Wait, so
          * that a mismatch that stays does not flap Wi-Fi every second. */
         retry_wait = bad_seconds > 3 ? 60 : 3;
-        s->state = wired ? STATE_WIRED_UNSAFE : blocked ? STATE_BLOCKED : STATE_ERROR;
+        s->state = wired ? STATE_WIRED_UNSAFE : !blocked ? STATE_ERROR :
+                   wait_restart && profiles_good ? STATE_RESTART : STATE_BLOCKED;
     } else {
         if (changed) {  /* reconnect so that the new servers apply */
             block_wifi(&error);
