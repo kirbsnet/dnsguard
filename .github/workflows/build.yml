@@ -8,7 +8,9 @@ jobs:
       - run: make test
       - run: git clone --depth 1 https://github.com/ouncebrew/ounce-devkit /tmp/devkit
       - run: docker build -t ounce-devkit /tmp/devkit
-      - run: docker run --rm -v "$PWD:/build" -w /build ounce-devkit make
+      # The packaged libkaihen is older than this project needs, so install 1.0.0 from source.
+      - run: git clone --depth 1 --branch 1.0.0 https://github.com/ouncebrew/kaihen /tmp/kaihen
+      - run: docker run --rm -v "$PWD:/build" -v /tmp/kaihen:/kaihen -w /build ounce-devkit sh -c "make -C /kaihen/libkaihen install && make"
       - uses: actions/upload-artifact@v4
         with:
           name: dns-guard
