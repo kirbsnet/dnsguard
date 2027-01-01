@@ -1,0 +1,15 @@
+name: build
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: make test
+      - run: git clone --depth 1 https://github.com/ouncebrew/ounce-devkit /tmp/devkit
+      - run: docker build -t ounce-devkit /tmp/devkit
+      - run: docker run --rm -v "$PWD:/build" -w /build ounce-devkit make
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dns-guard
+          path: app/dns-guard.nro
