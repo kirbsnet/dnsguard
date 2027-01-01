@@ -16,10 +16,66 @@ void __appExit(void) {}
 
 static Mutex g_lock;
 static GuardStatus g_status;
+static bool g_dump_requested;
+static u32 g_dumps, g_dump_error;
+
+#define DUMP_SIZE 0x10000
+static u8 g_dump[DUMP_SIZE];
+
+/* Replaces every copy of the saved Wi-Fi passwords with '*'. */
+static bool redact_passwords(void) {
+    NifmNetworkProfileBasicInfo list[16];
+    s32 total = 0;
+    if (R_FAILED(nifmEnumerateNetworkProfiles(NifmNetworkProfileType_User, list, 16, &total)) ||
+        total < 0 || total > 16)
+        return false;
+    for (s32 i = 0; i < total; i++) {
+        NifmNetworkProfileData p;
+        if (R_FAILED(nifmGetNetworkProfile(list[i].uuid, &p))) return false;
+        const u8 *secret = p.wireless_setting_data.passphrase;
+        size_t n = strnlen((const char *)secret, sizeof(p.wireless_setting_data.passphrase));
+        if (!n) continue;
+        for (size_t at = 0; at + n <= DUMP_SIZE; at++)
+            if (!memcmp(g_dump + at, secret, n)) memset(g_dump + at, '*', n);
+    }
+    return true;
+}
+
+/* Saves the raw network settings, to compare with IPv6 on and off. Read-only
+ * as far as the console's settings go. */
+static Result dump_settings(void) {
+    memset(g_dump, 0, sizeof(g_dump));
+    Result rc = setsysInitialize();
+    if (R_FAILED(rc)) return rc;
+    s32 total = 0;
+    rc = setsysGetNetworkSettings(&total, (SetSysNetworkSettings *)g_dump,
+                                  DUMP_SIZE / sizeof(SetSysNetworkSettings));
+    setsysExit();
+    if (R_FAILED(rc)) return rc;
+    if (!redact_passwords()) return MAKERESULT(Module_Libnx, LibnxError_BadInput);
+
+    char path[64];
+    int number = 1;
+    for (; number < 100; number++) {
+        snprintf(path, sizeof(path), GUARD_DIR "/dump%d.bin", number);
+        if (access(path, F_OK) != 0) break;
+    }
+    FILE *f = number < 100 ? fopen(path, "wb") : NULL;
+    if (!f) return MAKERESULT(Module_Libnx, LibnxError_IoError);
+    bool ok = fwrite(g_dump, 1, DUMP_SIZE, f) == DUMP_SIZE;
+    ok = fclose(f) == 0 && ok;
+    return ok ? 0 : MAKERESULT(Module_Libnx, LibnxError_IoError);
+}
 
 static Result on_command(u32 id, const void *in, size_t in_size, void *out,
                          size_t *out_size, void *context) {
     (void)in; (void)in_size; (void)context;
+    if (id == 1) {   /* the main loop does the work */
+        mutexLock(&g_lock);
+        g_dump_requested = true;
+        mutexUnlock(&g_lock);
+        return 0;
+    }
     if (id != 0) return MAKERESULT(Module_Libnx, LibnxError_BadInput);
     mutexLock(&g_lock);
     memcpy(out, &g_status, sizeof(g_status));
@@ -187,6 +243,16 @@ static int run(void *unused) {
             next.state = STATE_ERROR;
             next.last_error = rc;
         }
+        mutexLock(&g_lock);
+        bool dump = g_dump_requested;
+        g_dump_requested = false;
+        mutexUnlock(&g_lock);
+        if (dump) {
+            g_dump_error = have_nifm ? dump_settings() : rc;
+            if (R_SUCCEEDED(g_dump_error)) g_dumps++;
+        }
+        next.dumps = g_dumps;
+        next.dump_error = g_dump_error;
         mutexLock(&g_lock);
         g_status = next;
         mutexUnlock(&g_lock);
