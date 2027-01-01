@@ -3,8 +3,6 @@
 Keeps a Nintendo Switch 2 running [kaiHEN](https://github.com/ouncebrew/kaihen) on
 [90DNS](https://gitlab.com/a/90dns), using an app and a background plugin.
 
-*Screenshot rendered on a PC from the app's drawing code.*
-
 > **Use at your own risk.** This is early software, tried on one console. It changes
 > the console's saved network settings. DNS blocking lowers ban risk but does not
 > remove it.
@@ -56,3 +54,7 @@ locally with Docker, run the commands from the two build steps in
 ## License
 
 MIT. Built with libkaihen and libounce, both ISC.
+
+## AI Use
+
+This project was created by Sonnet 5.6 Medium (Claude).
