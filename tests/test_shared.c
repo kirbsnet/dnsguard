@@ -23,6 +23,20 @@ int main(void) {
     d.mode = MODE_NOT_USA;
     assert(config_servers(&d, a, b) && a[0] == 163 && b[0] == 207);
     assert(sizeof(GuardStatus) <= 64);
+    static uint8_t net[(NETWORK_MAX + 1) * NETWORK_ENTRY_SIZE];
+    for (int e = 0; e < 2; e++) {
+        uint8_t *entry = net + e * NETWORK_ENTRY_SIZE;
+        entry[0x40] = 1;
+        entry[0x50] = e ? 0x05 : 0x07;
+        entry[0x1CC] = 0x78;
+        entry[0x1CD] = 0x05;
+    }
+    assert(ipv6_scan(net, 1, true) == -1 && ipv6_scan(net, 3, true) == -1);
+    assert(net[0x50] == 0x07);   /* nothing changed on a rejected list */
+    assert(ipv6_scan(net, 2, false) == 2 && net[0x50] == 0x07);
+    assert(ipv6_scan(net, 2, true) == 2 && net[0x50] == 0x03);
+    assert(net[NETWORK_ENTRY_SIZE + 0x50] == 0x01);
+    assert(ipv6_scan(net, 2, false) == 0);
     puts("all tests passed");
     return 0;
 }
