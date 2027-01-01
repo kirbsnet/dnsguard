@@ -6,11 +6,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: make test
-      - run: git clone --depth 1 https://github.com/ouncebrew/ounce-devkit /tmp/devkit
-      - run: docker build -t ounce-devkit /tmp/devkit
-      # The packaged libkaihen is older than this project needs, so install 1.0.0 from source.
-      - run: git clone --depth 1 --branch 1.0.0 https://github.com/ouncebrew/kaihen /tmp/kaihen
-      - run: docker run --rm -v "$PWD:/build" -v /tmp/kaihen:/kaihen -w /build ounce-devkit sh -c "make -C /kaihen/libkaihen install && make"
+      # pkg.devkitpro.org can refuse CI machines (HTTP 403), so nothing here uses it.
+      # The compiler comes from devkitPro's Docker image, the rest from GitHub.
+      - name: Download the Switch 2 libraries
+        run: |
+          pkg=libounce-20261127-1-any.pkg.tar.zst
+          url=https://github.com/ouncebrew/libounce/releases/download/20261127
+          curl -fsSLO "$url/$pkg"
+          echo "5801b39badad7aa0444af3249dc43f84679c4ac61e9da9dcc9abffaad5b35d81  $pkg" | sha256sum -c
+          mkdir -p deps && mv "$pkg" deps/
+          git clone --depth 1 --branch 1.0.0 https://github.com/ouncebrew/kaihen deps/kaihen
+      - name: Build
+        run: >
+          docker run --rm -v "$PWD:/build" -w /build devkitpro/devkita64:20260219 sh -c
+          "dkp-pacman -U --noconfirm deps/libounce-*.pkg.tar.zst &&
+          make -C deps/kaihen/libkaihen install && make"
       - uses: actions/upload-artifact@v4
         with:
           name: dns-guard
