@@ -22,25 +22,6 @@ static u32 g_dumps, g_dump_error;
 #define DUMP_SIZE 0x10000
 static u8 g_dump[DUMP_SIZE];
 
-/* Replaces every copy of the saved Wi-Fi passwords with '*'. */
-static bool redact_passwords(void) {
-    NifmNetworkProfileBasicInfo list[16];
-    s32 total = 0;
-    if (R_FAILED(nifmEnumerateNetworkProfiles(NifmNetworkProfileType_User, list, 16, &total)) ||
-        total < 0 || total > 16)
-        return false;
-    for (s32 i = 0; i < total; i++) {
-        NifmNetworkProfileData p;
-        if (R_FAILED(nifmGetNetworkProfile(list[i].uuid, &p))) return false;
-        const u8 *secret = p.wireless_setting_data.passphrase;
-        size_t n = strnlen((const char *)secret, sizeof(p.wireless_setting_data.passphrase));
-        if (!n) continue;
-        for (size_t at = 0; at + n <= DUMP_SIZE; at++)
-            if (!memcmp(g_dump + at, secret, n)) memset(g_dump + at, '*', n);
-    }
-    return true;
-}
-
 /* Saves the raw network settings, to compare with IPv6 on and off. Read-only
  * as far as the console's settings go. */
 static Result dump_settings(void) {
@@ -52,7 +33,7 @@ static Result dump_settings(void) {
                                   DUMP_SIZE / sizeof(SetSysNetworkSettings));
     setsysExit();
     if (R_FAILED(rc)) return rc;
-    if (!redact_passwords()) return MAKERESULT(Module_Libnx, LibnxError_BadInput);
+    redact_passwords(g_dump, DUMP_SIZE);
 
     char path[64];
     int number = 1;
