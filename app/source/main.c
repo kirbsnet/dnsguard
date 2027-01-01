@@ -91,6 +91,7 @@ static const char *state_name(u32 state, u32 *color) {
     case STATE_BLOCKED: return "Wi-Fi blocked";
     case STATE_WIRED_UNSAFE: return "UNSAFE: unplug LAN cable";
     case STATE_ERROR: return "Plugin error";
+    case STATE_RESTART: return "Restart console";
     default: *color = C_DIM; return "Starting";
     }
 }
@@ -224,6 +225,20 @@ static bool copy_file(const char *from, const char *to) {
     return rename(temp, to) == 0;
 }
 
+static bool same_file(const char *first, const char *second) {
+    FILE *a = fopen(first, "rb"), *b = fopen(second, "rb");
+    bool same = a && b;
+    while (same) {
+        char x[1024], y[1024];
+        size_t n = fread(x, 1, sizeof(x), a), m = fread(y, 1, sizeof(y), b);
+        same = n == m && !memcmp(x, y, n) && !ferror(a) && !ferror(b);
+        if (!n) break;
+    }
+    if (a) fclose(a);
+    if (b) fclose(b);
+    return same;
+}
+
 static Result start_plugin(void) {
     Service hen = {0};
     HenPluginName name = {0};
@@ -252,6 +267,11 @@ static void toggle(void) {
         mkdir("sdmc:/kaihen/plugins", 0777);
         mkdir(PLUGIN_DIR, 0777);
         remove(PLUGIN_MANUAL);   /* start at boot */
+        refresh_status();
+        if (g_running && same_file("romfs:/dnsguard.nso", PLUGIN_NSO)) {
+            snprintf(g_message, sizeof(g_message), "Protection on.");
+            return;
+        }
         if (!copy_file("romfs:/dnsguard.nso", PLUGIN_NSO)) {
             snprintf(g_message, sizeof(g_message), "Could not install the plugin.");
             return;
@@ -279,7 +299,7 @@ static void toggle_ipv6(void) {
         return;
     }
     snprintf(g_message, sizeof(g_message), !g_config.disable_ipv6 ? "IPv6 settings will be left as they are." :
-             g_config.enabled ? "IPv6 will be turned off." : "Applies when Protection is on.");
+             g_config.enabled ? "If IPv6 was on, Wi-Fi goes off until you restart." : "Applies when Protection is on.");
 }
 
 static void type_dns(char *value, size_t size) {
@@ -348,7 +368,8 @@ static void run_test(void) {
     refresh_status();
     result(g_running ? C_GOOD : C_BAD, g_running ? "PASS plugin is running" : "FAIL plugin is not running");
 
-    if (g_running && g_status.ipv6_on == 0) result(C_GOOD, "PASS IPv6 is off on saved networks");
+    if (g_running && g_status.state == STATE_RESTART) result(C_BAD, "FAIL restart to finish disabling IPv6");
+    else if (g_running && g_status.ipv6_on == 0) result(C_GOOD, "PASS IPv6 is off on saved networks");
     else if (g_running && g_status.ipv6_on > 0) result(C_BAD, "FAIL IPv6 is on: %d network(s)", g_status.ipv6_on);
     else result(C_DIM, "SKIP could not read the IPv6 setting");
 
