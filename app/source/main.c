@@ -25,13 +25,13 @@
 #define C_GOOD     RGB(90, 230, 170)
 #define C_BAD      RGB(255, 120, 130)
 
-enum { ITEM_SWITCH, ITEM_MODE, ITEM_DNS1, ITEM_DNS2, ITEM_TEST, ITEM_COUNT };
+enum { ITEM_SWITCH, ITEM_MODE, ITEM_DNS1, ITEM_DNS2, ITEM_TEST, ITEM_DUMP, ITEM_COUNT };
 
 typedef struct { int x, y, w, h; } Rect;
 
 static const Rect RECTS[ITEM_COUNT] = {
     { 80, 130, 520, 70 }, { 80, 230, 520, 70 }, { 80, 330, 520, 70 },
-    { 80, 420, 520, 70 }, { 80, 540, 520, 70 },
+    { 80, 420, 520, 70 }, { 80, 515, 520, 60 }, { 80, 590, 520, 50 },
 };
 static const char *MODE_NAMES[MODE_COUNT] = { "USA", "NOT USA", "CUSTOM" };
 
@@ -128,14 +128,16 @@ static void draw(void) {
     } else {
         u8 a[4], b[4];
         config_servers(&g_config, a, b);
-        snprintf(line, sizeof(line), "Primary   %u.%u.%u.%u", a[0], a[1], a[2], a[3]);
-        text(100, 340, 2, C_DIM, line);
-        snprintf(line, sizeof(line), "Secondary %u.%u.%u.%u", b[0], b[1], b[2], b[3]);
-        text(100, 390, 2, C_DIM, line);
+        snprintf(line, sizeof(line), "DNS 1: %u.%u.%u.%u", a[0], a[1], a[2], a[3]);
+        text(80, 340, 2, C_DIM, line);
+        snprintf(line, sizeof(line), "DNS 2: %u.%u.%u.%u", b[0], b[1], b[2], b[3]);
+        text(80, 390, 2, C_DIM, line);
     }
 
     box(RECTS[ITEM_TEST], C_ACCENT, g_focus == ITEM_TEST);
-    text(260, 558, 2, C_TEXT, "Run test");
+    text(260, 529, 2, C_TEXT, "Run test");
+    box(RECTS[ITEM_DUMP], C_BUTTON, g_focus == ITEM_DUMP);
+    text(100, 607, 1, C_TEXT, "Dump network settings");
 
     fill(660, 130, 560, 480, C_PANEL);
     u32 color = C_BAD;
@@ -158,8 +160,8 @@ static void draw(void) {
         }
     }
 
-    text(80, 640, 1, C_TEXT, g_message);
-    text(80, 680, 1, C_DIM, "D-Pad: move   A / tap: select   B: back   +: exit");
+    text(80, 654, 1, C_TEXT, g_message);
+    text(80, 686, 1, C_DIM, "D-Pad: move   A / tap: select   B: back   +: exit");
     framebufferEnd(&g_fb);
 }
 
@@ -286,6 +288,32 @@ static void type_dns(char *value, size_t size) {
     config_save(GUARD_CONFIG, &g_config);
 }
 
+static void request_dump(void) {
+    Service hen = {0}, plugin = {0};
+    HenPluginName name = {0};
+    snprintf(name.name, sizeof(name.name), "%s", PLUGIN_NAME);
+    Result rc = open_hen(&hen);
+    if (R_SUCCEEDED(rc)) {
+        rc = henOpenPlugin(&hen, &name, &plugin);
+        if (R_SUCCEEDED(rc)) {
+            rc = serviceDispatch(&plugin, 1);
+            serviceClose(&plugin);
+        }
+        serviceClose(&hen);
+    }
+    if (R_FAILED(rc)) {
+        snprintf(g_message, sizeof(g_message), "Turn Protection off and on to update the plugin.");
+        return;
+    }
+    svcSleepThread(2500000000ULL);
+    refresh_status();
+    if (g_running && !g_status.dump_error && g_status.dumps)
+        snprintf(g_message, sizeof(g_message), "Saved. See /config/dns-guard on the SD card.");
+    else
+        snprintf(g_message, sizeof(g_message), "Dump failed: 0x%08X",
+                 g_running ? g_status.dump_error : 0);
+}
+
 /* ---- tester ---- */
 
 static void result(u32 color, const char *format, ...) {
@@ -372,6 +400,7 @@ static void activate(int item) {
     case ITEM_DNS1: type_dns(g_config.custom1, sizeof(g_config.custom1)); break;
     case ITEM_DNS2: type_dns(g_config.custom2, sizeof(g_config.custom2)); break;
     case ITEM_TEST: run_test(); break;
+    case ITEM_DUMP: request_dump(); break;
     }
 }
 
