@@ -15,48 +15,10 @@ void __appExit(void) {}
 #define MAX_PROFILES 16
 
 static Mutex g_lock;
-static GuardStatus g_status;
-static bool g_dump_requested;
-static u32 g_dumps, g_dump_error;
-
-#define DUMP_SIZE 0x10000
-static u8 g_dump[DUMP_SIZE];
-
-/* Saves the raw network settings, to compare with IPv6 on and off. Read-only
- * as far as the console's settings go. */
-static Result dump_settings(void) {
-    memset(g_dump, 0, sizeof(g_dump));
-    Result rc = setsysInitialize();
-    if (R_FAILED(rc)) return rc;
-    s32 total = 0;
-    rc = setsysGetNetworkSettings(&total, (SetSysNetworkSettings *)g_dump,
-                                  DUMP_SIZE / sizeof(SetSysNetworkSettings));
-    setsysExit();
-    if (R_FAILED(rc)) return rc;
-    redact_passwords(g_dump, DUMP_SIZE);
-
-    char path[64];
-    int number = 1;
-    for (; number < 100; number++) {
-        snprintf(path, sizeof(path), GUARD_DIR "/dump%d.bin", number);
-        if (access(path, F_OK) != 0) break;
-    }
-    FILE *f = number < 100 ? fopen(path, "wb") : NULL;
-    if (!f) return MAKERESULT(Module_Libnx, LibnxError_IoError);
-    bool ok = fwrite(g_dump, 1, DUMP_SIZE, f) == DUMP_SIZE;
-    ok = fclose(f) == 0 && ok;
-    return ok ? 0 : MAKERESULT(Module_Libnx, LibnxError_IoError);
-}
-
+static GuardStatus g_status = { .ipv6_on = -1 };
 static Result on_command(u32 id, const void *in, size_t in_size, void *out,
                          size_t *out_size, void *context) {
     (void)in; (void)in_size; (void)context;
-    if (id == 1) {   /* the main loop does the work */
-        mutexLock(&g_lock);
-        g_dump_requested = true;
-        mutexUnlock(&g_lock);
-        return 0;
-    }
     if (id != 0) return MAKERESULT(Module_Libnx, LibnxError_BadInput);
     mutexLock(&g_lock);
     memcpy(out, &g_status, sizeof(g_status));
@@ -115,6 +77,44 @@ static void release_wifi(Result *error) {
     else *error = rc;
 }
 
+/* One spare entry, which must stay empty: it confirms the entry size. */
+static u8 g_networks[(NETWORK_MAX + 1) * NETWORK_ENTRY_SIZE];
+
+static Result read_networks(s32 *total) {
+    memset(g_networks, 0, sizeof(g_networks));
+    return serviceDispatchOut(setsysGetServiceSession(), 2, *total,
+        .buffer_attrs = { SfBufferAttr_HipcMapAlias | SfBufferAttr_Out },
+        .buffers = { { g_networks, sizeof(g_networks) } });
+}
+
+/* Returns how many saved networks have IPv6 on, or -1 if that is unknown.
+ * With `disable`, turns it off first, which rewrites the saved network list. */
+static int check_ipv6(bool disable, bool *changed, Result *error) {
+    Result rc = setsysInitialize();
+    if (R_FAILED(rc)) {
+        *error = rc;
+        return -1;
+    }
+    s32 total = 0;
+    int on = -1;
+    rc = read_networks(&total);
+    if (R_SUCCEEDED(rc)) on = ipv6_scan(g_networks, total, disable);
+    if (disable && on > 0) {
+        s32 written = total;
+        rc = serviceDispatch(setsysGetServiceSession(), 1,
+            .buffer_attrs = { SfBufferAttr_HipcMapAlias | SfBufferAttr_In },
+            .buffers = { { g_networks, (size_t)written * NETWORK_ENTRY_SIZE } });
+        on = -1;
+        if (R_SUCCEEDED(rc)) rc = read_networks(&total);
+        if (R_SUCCEEDED(rc) && total == written) on = ipv6_scan(g_networks, total, false);
+        *changed = true;
+    }
+    memset(g_networks, 0, sizeof(g_networks));   /* holds passwords */
+    setsysExit();
+    if (on < 0) *error = rc ? rc : MAKERESULT(Module_Libnx, LibnxError_BadInput);
+    return on;
+}
+
 /* Returns false when Wi-Fi could not be turned off. */
 static bool block_wifi(Result *error) {
     bool on = false;
@@ -138,6 +138,9 @@ static void enforce(GuardStatus *s) {
         retry_wait = bad_seconds = 0;
         release_wifi(&error);
         s->state = STATE_OFF;
+        bool unused = false;
+        Result ignored = 0;
+        s->ipv6_on = check_ipv6(false, &unused, &ignored);
         s->last_error = error;
         return;
     }
@@ -159,6 +162,13 @@ static void enforce(GuardStatus *s) {
         } else {
             error = rc ? rc : MAKERESULT(Module_Libnx, LibnxError_BadInput);
         }
+    }
+
+    Result ipv6_error = 0;
+    s->ipv6_on = check_ipv6(config.disable_ipv6, &changed, &ipv6_error);
+    if (config.disable_ipv6) {
+        if (s->ipv6_on != 0) profiles_good = false;
+        if (ipv6_error) error = ipv6_error;
     }
 
     /* The connection in use, which can lag behind the saved profile. */
@@ -223,17 +233,9 @@ static int run(void *unused) {
         else {
             next.state = STATE_ERROR;
             next.last_error = rc;
+            next.ipv6_on = -1;
         }
-        mutexLock(&g_lock);
-        bool dump = g_dump_requested;
-        g_dump_requested = false;
-        mutexUnlock(&g_lock);
-        if (dump) {
-            g_dump_error = have_nifm ? dump_settings() : rc;
-            if (R_SUCCEEDED(g_dump_error)) g_dumps++;
-        }
-        next.dumps = g_dumps;
-        next.dump_error = g_dump_error;
+        next.version = GUARD_STATUS_VERSION;
         mutexLock(&g_lock);
         g_status = next;
         mutexUnlock(&g_lock);
